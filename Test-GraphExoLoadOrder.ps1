@@ -434,6 +434,47 @@ function Get-KeyAssemblyRows {
     return $rows
 }
 
+function Get-InteropMetadata {
+    # Reads a NativeInterop file's metadata when the report is built, so the preload inference in Finding 1 rests on
+    # the version the run loaded instead of the 0.19.4 copy read by hand for the original 2.40.0 run. Returns $null
+    # when the file is gone (the module was removed after the run) or cannot be parsed; the caller then says so.
+    param([string] $Path)
+    if ([string]::IsNullOrEmpty($Path) -or -not (Test-Path -LiteralPath $Path)) { return $null }
+    $stream = $null
+    $pe = $null
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        $pe = [System.Reflection.PortableExecutable.PEReader]::new($stream)
+        $md = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+        # GetHeapSize and GetNextHandle are extension methods, which PowerShell reaches only through their static class.
+        $ext = [System.Reflection.Metadata.Ecma335.MetadataReaderExtensions]
+        $kernel32 = @(foreach ($methodHandle in $md.MethodDefinitions) {
+                $method = $md.GetMethodDefinition($methodHandle)
+                $import = $method.GetImport()
+                if ($import.Module.IsNil) { continue }
+                if ($md.GetString($md.GetModuleReference($import.Module).Name) -notmatch '^(?i)kernel32(\.dll)?$') { continue }
+                # An import without its own entry-point name binds by the method's name.
+                if ($import.Name.IsNil) { $md.GetString($method.Name) } else { $md.GetString($import.Name) }
+            })
+        $size = $ext::GetHeapSize($md, [System.Reflection.Metadata.Ecma335.HeapIndex]::UserString)
+        $stringHandle = [System.Reflection.Metadata.Ecma335.MetadataTokens]::UserStringHandle(1)
+        $strings = @(while ($size -gt 1 -and -not $stringHandle.IsNil) { $md.GetUserString($stringHandle); $stringHandle = $ext::GetNextHandle($md, $stringHandle) })
+        $memberNames = @(foreach ($memberHandle in $md.MemberReferences) { $md.GetString($md.GetMemberReference($memberHandle).Name) })
+        $wanted = @('runtimes', 'win-x64\native\msalruntime.dll', 'PATH')
+        return [pscustomobject]@{
+            Kernel32Imports                = $kernel32
+            LiteralsWanted                 = $wanted
+            LiteralsFound                  = @($wanted | Where-Object { $strings -ccontains $_ })
+            ReferencesSetDllImportResolver = ($memberNames -contains 'SetDllImportResolver')
+        }
+    }
+    catch { return $null }
+    finally {
+        if ($pe) { $pe.Dispose() }
+        if ($stream) { $stream.Dispose() }
+    }
+}
+
 function Get-NativeSummary {
     # "2 (Graph: Microsoft.Graph.Authentication\...; EXO: ExchangeOnlineManagement\...)"
     param($Snapshot)
@@ -756,7 +797,21 @@ function New-Interpretation {
         else {
             $rows += New-Claim -Claim 'No DllImportResolver is registered for either NativeInterop copy' -Status 'Inferred' -Evidence 'Offline metadata: no MemberRef to NativeLibrary.SetDllImportResolver in NativeInterop 0.19.4. Not captured in-process by this JSON (child < 2.0).'
         }
-        $rows += New-Claim -Claim 'EXO''s NativeInterop mapped its own msalruntime by full path (a kernel32 LoadLibrary preload from runtimes\win-x64\native)' -Status 'Inferred' -Evidence 'Basis: offline metadata of NativeInterop 0.19.4 (P/Invoke kernel32!LoadLibrary; string literals "runtimes", "win-x64\native\msalruntime.dll", "PATH") plus the observation that the second mapping appears exactly at connect-exo. The preload call itself was not traced.'
+        # The preload inference rests on what EXO's NativeInterop contains, and EXO has shipped 0.19.4, then 0.20.6. Read the
+        # copy this run loaded while it is still on disk, so the basis names the version that ran.
+        $preloadClaim = 'EXO''s NativeInterop mapped its own msalruntime by full path (a kernel32 LoadLibrary preload from runtimes\win-x64\native)'
+        $preloadObservation = 'plus the observation that the second mapping appears exactly at connect-exo'
+        $exoInterop = @(Get-KeyAssemblyRows -Snapshot $connectFinal -Names @('Microsoft.Identity.Client.NativeInterop') | Where-Object { $_.Owner -eq 'EXO' }) | Select-Object -First 1
+        $exoInteropMeta = if ($exoInterop) { Get-InteropMetadata -Path $exoInterop.Location } else { $null }
+        if ($exoInteropMeta) {
+            $basisFound = ($exoInteropMeta.Kernel32Imports -contains 'LoadLibrary') -and (@($exoInteropMeta.LiteralsFound).Count -eq @($exoInteropMeta.LiteralsWanted).Count)
+            $kernel32Text = if (@($exoInteropMeta.Kernel32Imports).Count -gt 0) { @($exoInteropMeta.Kernel32Imports | ForEach-Object { 'kernel32!' + $_ }) -join ', ' } else { 'none' }
+            $literalText = if (@($exoInteropMeta.LiteralsFound).Count -gt 0) { '"' + (@($exoInteropMeta.LiteralsFound) -join '", "') + '"' } else { 'none' }
+            $rows += New-Claim -Claim $preloadClaim -Status $(if ($basisFound) { 'Inferred' } else { 'Inferred: basis missing' }) -Evidence ('Basis: metadata of the NativeInterop {0} this run loaded, read when this report was built ({1}; P/Invoke {2}; string literals {3}), {4}. The preload call itself was not traced.' -f $exoInterop.Version, (Get-ShortLocation -Location $exoInterop.Location), $kernel32Text, $literalText, $preloadObservation)
+        }
+        else {
+            $rows += New-Claim -Claim $preloadClaim -Status 'Inferred' -Evidence ('Basis: metadata of NativeInterop 0.19.4, read by hand for the original 2.40.0 run (P/Invoke kernel32!LoadLibrary; string literals "runtimes", "win-x64\native\msalruntime.dll", "PATH"), {0}. The copy this run loaded ({1}) was no longer on disk when this report was built, so its own metadata was not read. The preload call itself was not traced.' -f $preloadObservation, $(if ($exoInterop -and $exoInterop.Version) { $exoInterop.Version } else { 'version not recorded' }))
+        }
         $rows += New-Claim -Claim 'EXO''s P/Invokes therefore executed against Graph''s already-started runtime rather than its own mapped copy' -Status 'Inferred' -Evidence $(if ($connectFailed) { 'Basis: the observed bare-name resolution, the observed bare-name DllImport targets, the observed absence of a resolver, and the observed init-exception Context below (a copy that was never started cannot report itself as already started). Binding was not traced with a debugger.' } else { 'Basis: the observed bare-name resolution, the observed bare-name DllImport targets, and the observed absence of a resolver. Binding was not traced with a debugger.' })
         $brokerStates = @(Get-Prop -Object $connectFinal -Name 'BrokerRuntimeState' | Where-Object { $_ })
         $exoBroker = @($brokerStates | Where-Object { (Get-RowOwner -Row $_) -eq 'EXO' })
@@ -810,10 +865,21 @@ function New-Interpretation {
             $lines += 'The "Error Acquiring Token" host text quoted in the issue thread did not appear in this transcript; the failure surfaced as a terminating error from Get-ConnectionContext wrapping the same NullReferenceException stack.'
         }
     }
-    elseif (($importClass -in @('signed-in', 'cancelled', 'ok')) -and ($connectClass -in @('signed-in', 'cancelled'))) {
+    elseif (($importClass -in @('signed-in', 'cancelled', 'ok', 'not-run')) -and ($connectClass -in @('signed-in', 'cancelled'))) {
         $successBare = Get-BareNameSummary -Snapshot $connectFinal
         $successInterop = @(Get-KeyAssemblyRows -Snapshot $connectFinal -Names @('Microsoft.Identity.Client.NativeInterop') | Where-Object { $_.Owner })
         $lines += ('No failure to explain on this build: Connect-ExchangeOnline signed in after a Graph WAM sign-in. The native picture is the one that failed on 2.40.0 ({0} msalruntime copies; bare name -> {1}; EXO''s P/Invokes bare-name; no resolver), so EXO''s second startup went against Graph''s mapped copy and was accepted. The difference is on the native side, in the runtime each module ships (NativeInterop {2}), not in managed resolution.' -f @($connectFinal.NativeModules).Count, $(if ($successBare.Owner) { $successBare.Owner } else { 'not captured' }), (@($successInterop | ForEach-Object { '{0} {1}' -f $_.Owner, $_.Version }) -join ' vs '))
+        # graph-import-then-exo exists to tell mechanism A from mechanism B; with no failure there is nothing for it to decide.
+        if ($importClass -eq 'not-run') {
+            $lines += ''
+            $lines += 'graph-import-then-exo was not run. It decides between the two failure mechanisms, and this build has no failure to explain.'
+        }
+    }
+    elseif ($importClass -eq 'not-run' -and $connectClass -eq 'nre-runtimebroker') {
+        $lines += 'Mechanism not decided. graph-connect-then-exo threw the NRE, but graph-import-then-exo, the scenario that separates mechanism A (managed resolution) from mechanism B (native), was not run.'
+    }
+    elseif ($connectClass -eq 'not-run') {
+        $lines += ('Mechanism not decided: graph-connect-then-exo was not run (graph-import-then-exo: {0}).' -f $importClass)
     }
     else {
         $lines += ('Unexplained. connect-exo classes were {0} (import) and {1} (connect); this does not match either predicted pattern. See the raw step tables and exception details above.' -f $importClass, $connectClass)
@@ -1074,7 +1140,7 @@ function New-Interpretation {
         $lines += 'Prediction (untested until Finding 6 runs): the PR isolates managed code and pins only Graph''s own P/Invokes to Graph''s copy. The msalruntime that Graph loads is still the first module of that name in the process, EXO''s NativeInterop still P/Invokes by bare name, so EXO''s second startup should still be rejected. EXO-then-Graph should be fixed by construction (Graph''s Azure.Identity can no longer bind to EXO''s MSAL). If both hold, the fix for Graph-then-EXO belongs in MSAL''s NativeInterop (bind P/Invokes to the handle it preloaded, or tolerate a second startup); -DisableWAM remains the workaround.'
     }
     else {
-        $lines += 'No implication can be stated because Finding 1 is unexplained.'
+        $lines += 'No implication can be stated because Finding 1 reached no verdict.'
     }
     $lines += ''
     return $lines

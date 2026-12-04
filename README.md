@@ -144,6 +144,18 @@ machine: `Install-PSResource ExchangeOnlineManagement` satisfied the manifest's 
 EXO import emit four Telemetry `Add-Type` errors (`import-exo` shows `nonterminating-error`; connect still works). Uninstall
 those two 1.1.0.0 copies and the import is clean; the report above was taken after that cleanup.
 
+Result of the December 4, 2026 run (`report-2.42.0.md`; PowerShell 7.7.0 on .NET 11.0.0, Graph 2.42.0, ExchangeOnlineManagement
+3.11.1, both installed): Graph 2.42.0 moves to MSAL 4.92.0 and NativeInterop 0.20.7 and ships a new `msalruntime.dll`
+(the binary carries the string 0.20.7; EXO 3.11.1's carries 0.20.6), so the two modules ship different runtimes again, as
+Graph 2.41.2 and EXO 3.10.1 did. `probe-only` and `imports-only` pass and both orders connect, with two runtimes mapped and
+both `RuntimeBroker` copies live. With Graph first, the bare name resolves to Graph's copy, so EXO's 0.20.6 interop runs on
+the 0.20.7 runtime (inferred, as in the earlier runs); with EXO first, each module runs on its own copy. Both interop
+versions still declare their runtime P/Invokes by bare name and reference no `SetDllImportResolver`, so the binding is
+unchanged: Graph-then-EXO works because the runtime mapped first accepts a second startup, which the 0.20.6 and 0.20.7
+runtimes do and the 0.19.4 runtime in Graph 2.40.0 did not. The report generator now reads the metadata of the
+NativeInterop each run loaded for the preload row of Finding 1 (and falls back to the 0.19.4 reading when that copy is no
+longer installed), and Finding 1 no longer prints "Unexplained" when `graph-import-then-exo` was not run.
+
 Keep the 2.40.0 evidence intact by giving the re-run its own `-ResultsPath` and `-ReportPath`. To report back on
 #3394, quote from `report-2.41.2.md`: the Summary table, Finding 6, the EXO-then-Graph rows of Finding 3, and the
 Implication paragraph. Evidence paths in that report point at `results-2.41.2\<scenario>.json`.
