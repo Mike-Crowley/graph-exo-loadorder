@@ -93,10 +93,10 @@ Add `-Pause` to wait for Enter before each scenario window opens.
 | `az-connect-then-exo` | connect Az (WAM), import EXO, connect EXO | Whether any WAM user, not just Graph, breaks EXO (only when Az uses WAM) |
 | `pr-graph-import-then-exo`, `pr-graph-connect-then-exo`, `pr-exo-then-graph` | as their released-module counterparts, Graph from `-GraphModulePath` | Whether PR #3789 changes either direction. Redundant from 2.41.0, where the released module contains the PR: run the standard scenarios with `-GraphVersion 2.41.x` and the report treats them as the isolated build |
 
-## Re-testing on Microsoft.Graph.Authentication 2.41.x
+## Re-testing on Microsoft.Graph.Authentication 2.41.0 and later
 
-PR #3789 shipped in 2.41.0 (September 2026); 2.41.2 is current. What changed for this harness, verified against the
-installed 2.41.2 on 2026-10-19:
+PR #3789 shipped in 2.41.0 (September 2026); 2.42.0 is current. What changed for this harness, verified against the
+installed 2.41.2 on October 19, 2026:
 
 - Graph's identity stack now loads into an `AssemblyLoadContext` named `Microsoft.Graph.Authentication`
   (a `GraphAssemblyLoadContext` with `Load` and `LoadUnmanagedDll` overrides) instead of `msgraph-load-context`;
@@ -109,14 +109,14 @@ installed 2.41.2 on 2026-10-19:
 
 The capture code needed no change. The report generator reads the Graph context name from the snapshot, treats any
 run with `-GraphVersion` 2.41.0 or later as the isolated build in Finding 6 (the `pr-*` scenarios are then redundant),
-and states the two predictions from the 2026-09-25 comment on #3394 as claims to confirm or refute:
+and states the two predictions from the September 25, 2026 comment on #3394 as claims to confirm or refute:
 
-| Prediction | Decided by | Confirmed by | Refuted by | Observed on 2.41.2 (2026-10-19) |
+| Prediction | Decided by | Confirmed by | Refuted by | Observed on 2.41.2 (Oct 19, 2026) |
 |---|---|---|---|---|
 | Graph-then-EXO still fails: EXO's bare-name P/Invokes reach Graph's already-started `msalruntime` | `graph-connect-then-exo` | `nre-runtimebroker` | a sign-in | Refuted: `signed-in`. Two copies mapped, bare name still resolves to Graph's, EXO's P/Invokes still bare-name with no resolver, yet EXO's `RuntimeBroker` started with no init exception |
 | EXO-then-Graph is fixed by construction: Graph no longer binds to EXO's MSAL | `exo-then-graph` | a Graph prompt or sign-in | `withlogging-missingmethod`; any other class is a new failure, read from the native rows (two `msalruntime` copies, each `RuntimeBroker`'s state) | Confirmed: `signed-in`. MSAL 4.83.1 (EXO, Default) and 4.90.0 (Graph, `Microsoft.Graph.Authentication`) coexist; both runtimes started, each on its own copy |
 
-Result of the 2026-10-19 run (`report-2.41.2.md`; PowerShell 7.6.7, ExchangeOnlineManagement 3.10.1): every scenario
+Result of the October 19, 2026 run (`report-2.41.2.md`; PowerShell 7.6.7, ExchangeOnlineManagement 3.10.1): every scenario
 connected, including `graph-cancel-then-exo` (WAM signed in silently again), the `-DisableWAM` and the `-AccessToken`
 variants. The Graph-then-EXO refutation is narrower than it looks: nothing about the binding changed, the second
 startup is simply accepted now. The one number that moved on the native side is the NativeInterop package Graph ships
@@ -125,7 +125,7 @@ version resource, and the harness does not trace whether the runtime or MSAL's s
 binding therefore still decides which runtime EXO runs on when Graph connected first; today that copy happens to be
 newer than EXO's own.
 
-Result of the 2026-10-22 run (`report-exo-3.11.1-preview1.md`; PowerShell 7.6.7, Graph 2.41.2, ExchangeOnlineManagement
+Result of the October 22, 2026 run (`report-exo-3.11.1-preview1.md`; PowerShell 7.6.7, Graph 2.41.2, ExchangeOnlineManagement
 3.11.1-Preview1 imported by path): the preview ships MSAL 4.90.0, Broker 4.85.2, NativeInterop 0.20.6 and a
 `msalruntime.dll` byte-identical to Graph 2.41.2's (its release notes mention none of this). Both orders connected,
 two runtimes mapped, both `RuntimeBroker` copies live. The preview's P/Invokes are still bare-name with no resolver, so
@@ -136,7 +136,7 @@ mapped first, not to the interop version of the second module. The other order w
 preview first) still fails with the `WithLogging` `MissingMethodException`: Graph 2.40.0 binds to the preview's MSAL
 4.90.0 in the default context, so the 2.40.0 failure is independent of which MSAL EXO ships.
 
-Result of the 2026-11-11 run (`report-exo-3.11.1.md`; PowerShell 7.7.0 on .NET 11.0.0, Graph 2.41.2, ExchangeOnlineManagement
+Result of the November 11, 2026 run (`report-exo-3.11.1.md`; PowerShell 7.7.0 on .NET 11.0.0, Graph 2.41.2, ExchangeOnlineManagement
 3.11.1 GA, installed): the GA ships the preview's identity stack unchanged (same NativeInterop 0.20.6 and `msalruntime.dll` as
 Graph 2.41.2, still bare-name, no resolver). `probe-only` passes on .NET 11 and both orders connect. One trap seen on this
 machine: `Install-PSResource ExchangeOnlineManagement` satisfied the manifest's old RequiredModules by installing PowerShellGet
