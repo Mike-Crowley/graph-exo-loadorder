@@ -434,6 +434,22 @@ function Get-KeyAssemblyRows {
     return $rows
 }
 
+function Get-SecondStartupClaim {
+    # Finding 1's reason why EXO's second startup is accepted rests on how the two NativeInterop versions compare. That
+    # changes with each release (EXO 3.11.1 caught up with Graph 2.41.2 at 0.20.6), so compare the versions the run loaded.
+    param([string] $GraphVersion, [string] $ExoVersion)
+    $why = 'Why the second startup is accepted on this build'
+    $untraced = 'whether the change is in msalruntime itself or in how MSAL starts it was not traced'
+    $graph = $GraphVersion -as [version]
+    $exo = $ExoVersion -as [version]
+    if (-not $graph -or -not $exo) { return ('{0}: not decided, because the snapshot lacks a NativeInterop version for at least one module' -f $why) }
+    # 0.19.4 is the version that rejected the second startup. A Graph copy no newer than that cannot explain the acceptance.
+    if ($graph -le [version] '0.19.4.0') { return ('{0}: not explained by the package versions, because the runtime Graph maps comes from a NativeInterop package no newer than the 0.19.4 both shipped when the failure was recorded' -f $why) }
+    if ($graph -gt $exo) { return ('{0}: the runtime Graph maps comes from a newer NativeInterop package than the one EXO carries (and than the 0.19.4 both shipped when the failure was recorded); {1}' -f $why, $untraced) }
+    $relation = if ($graph -eq $exo) { 'the same NativeInterop package version that EXO carries' } else { 'an older NativeInterop package than the one EXO carries' }
+    return ('{0}: the runtime Graph maps comes from {1}, and Graph''s package is newer than the 0.19.4 both shipped when the failure was recorded; {2}' -f $why, $relation, $untraced)
+}
+
 function Get-InteropMetadata {
     # Reads a NativeInterop file's metadata when the report is built, so the preload inference in Finding 1 rests on
     # the version the run loaded instead of the 0.19.4 copy read by hand for the original 2.40.0 run. Returns $null
@@ -842,7 +858,9 @@ function New-Interpretation {
             # citable number; which of the two sides (the runtime or how MSAL starts it) changed behaviour is not traced here.
             $interopRows = @(Get-KeyAssemblyRows -Snapshot $connectFinal -Names @('Microsoft.Identity.Client.NativeInterop') | Where-Object { $_.Owner })
             $interopText = @($interopRows | ForEach-Object { '{0}={1} ({2})' -f $_.Owner, $_.Version, $_.Context }) -join ', '
-            $rows += New-Claim -Claim 'Why the second startup is accepted on this build: the runtime Graph maps comes from a newer NativeInterop package than the one EXO carries (and than the 0.19.4 both shipped when the failure was recorded); whether the change is in msalruntime itself or in how MSAL starts it was not traced' -Status 'Inferred' -Evidence ('graph-connect-then-exo.json Steps[connect-exo].Snapshot.Assemblies[Microsoft.Identity.Client.NativeInterop]: {0}; NativeModules FileVersion: {1}' -f $interopText, $(if (@($natives | Where-Object { $_.FileVersion }).Count -gt 0) { (@($natives | ForEach-Object { '{0}={1}' -f (Get-RowOwner -Row $_), $_.FileVersion }) -join ', ') } else { 'none (msalruntime.dll carries no version resource)' }))
+            $graphInteropVersion = @($interopRows | Where-Object { $_.Owner -eq 'Graph' } | ForEach-Object { $_.Version }) | Select-Object -First 1
+            $exoInteropVersion = @($interopRows | Where-Object { $_.Owner -eq 'EXO' } | ForEach-Object { $_.Version }) | Select-Object -First 1
+            $rows += New-Claim -Claim (Get-SecondStartupClaim -GraphVersion $graphInteropVersion -ExoVersion $exoInteropVersion) -Status 'Inferred' -Evidence ('graph-connect-then-exo.json Steps[connect-exo].Snapshot.Assemblies[Microsoft.Identity.Client.NativeInterop]: {0}; NativeModules FileVersion: {1}' -f $interopText, $(if (@($natives | Where-Object { $_.FileVersion }).Count -gt 0) { (@($natives | ForEach-Object { '{0}={1}' -f (Get-RowOwner -Row $_), $_.FileVersion }) -join ', ') } else { 'none (msalruntime.dll carries no version resource)' }))
         }
     }
     $lines += New-ClaimTable -Rows $rows
