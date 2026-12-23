@@ -1008,7 +1008,11 @@ function New-Interpretation {
         }
         else {
             $rows += New-Claim -Claim 'The Graph WAM picker was cancelled (Connect-MgGraph ended without a signed-in context)' -Status $(if ($cancelClass -in @('cancelled', 'other-exception', 'nonterminating-error') -and -not $signedIn) { 'Observed' } else { 'Observed: differs' }) -Evidence (Get-StepEvidence -ScenarioName 'graph-cancel-then-exo' -Step $cancelStep)
-            $rows += New-Claim -Claim 'Graph''s msalruntime was mapped and its RuntimeBroker Core created before the picker appeared (a cancel is enough to start the native runtime)' -Status $(if ($nativeStarted) { 'Observed' } else { 'Observed: differs' }) -Evidence ('graph-cancel-then-exo.json Steps[connect-graph-cancel].Snapshot.NativeModules: {0}; BrokerRuntimeState[Graph]: {1}' -f (Get-NativeSummary -Snapshot $cancelStep.Snapshot), $(if ($graphBrokerAfterCancel.Count -gt 0) { 'created=' + $graphBrokerAfterCancel[0].LazyCoreValueCreated + ', null=' + $graphBrokerAfterCancel[0].CoreIsNull } else { 'no Broker copy loaded' }))
+            # A completed sign-in starts the runtime too, so it says nothing about what a cancel alone would do.
+            if ($signedIn) { $rows += New-Claim -Claim 'Whether a cancelled picker alone (no token issued) starts Graph''s msalruntime or breaks EXO' -Status 'Not run' -Evidence ('The Graph step ended signed in after {0} ms, so no cancel was exercised; the harness does not record whether a picker appeared.' -f $cancelStep.DurationMs) }
+            else {
+                $rows += New-Claim -Claim 'Graph''s msalruntime was mapped and its RuntimeBroker Core created before the picker appeared (a cancel is enough to start the native runtime)' -Status $(if ($nativeStarted) { 'Observed' } else { 'Observed: differs' }) -Evidence ('graph-cancel-then-exo.json Steps[connect-graph-cancel].Snapshot.NativeModules: {0}; BrokerRuntimeState[Graph]: {1}' -f (Get-NativeSummary -Snapshot $cancelStep.Snapshot), $(if ($graphBrokerAfterCancel.Count -gt 0) { 'created=' + $graphBrokerAfterCancel[0].LazyCoreValueCreated + ', null=' + $graphBrokerAfterCancel[0].CoreIsNull } else { 'no Broker copy loaded' }))
+            }
         }
         $exoBrokerAfter = @(Get-Prop -Object $cancelExo.Snapshot -Name 'BrokerRuntimeState' | Where-Object { $_ -and (Get-RowOwner -Row $_) -eq 'EXO' })
         $rows += New-Claim -Claim ('Connect-ExchangeOnline after that Graph step: {0}' -f $cancelExoClass) -Status 'Observed' -Evidence ('{0}; NativeModules: {1}; bare-name: {2}; EXO RuntimeBroker: {3}' -f (Get-StepEvidence -ScenarioName 'graph-cancel-then-exo' -Step $cancelExo), (Get-NativeSummary -Snapshot $cancelExo.Snapshot), (Get-BareNameSummary -Snapshot $cancelExo.Snapshot).Text, $(if ($exoBrokerAfter.Count -gt 0 -and $exoBrokerAfter[0].InitException) { $exoBrokerAfter[0].InitException.Properties.Status + ' "' + $exoBrokerAfter[0].InitException.Properties.Context + '"' } else { 'no init exception' }))
@@ -1106,7 +1110,7 @@ function New-Interpretation {
     $lines += New-ClaimTable -Rows $rows
 
     # ---------- Finding 7 ----------
-    $lines += '### Finding 7: a third module (SharePoint Online, patched for PowerShell 7)'
+    $lines += '### Finding 7: a third module (SharePoint Online)'
     $lines += ''
     $rows = @()
     $spoNames = @($script:Definitions.Order | Where-Object { $script:Definitions.Scenarios[$_].UsesSpo })
@@ -1120,7 +1124,10 @@ function New-Interpretation {
         $final = Get-FinalSnapshot -Result $r
         $connects = @($r.Steps | Where-Object { $_.Name -like 'connect-*' })
         $classes = @($connects | ForEach-Object { '{0}={1}' -f $_.Name, (Get-OutcomeClass -Step $_) }) -join '; '
-        $rows += New-Claim -Claim ('{0}: {1}' -f $name, $definition.Expectation) -Status 'Prediction' -Evidence ('Recorded before the run in scenarios.psd1. Outcome: {0}' -f $classes)
+        # The JSON holds the prediction the run started with; scenarios.psd1 may have been rewritten for a newer module since.
+        $expectation = Get-Prop -Object $r -Name 'Expectation'
+        if (-not $expectation) { $expectation = $definition.Expectation }
+        $rows += New-Claim -Claim ('{0}: {1}' -f $name, $expectation) -Status 'Prediction' -Evidence ('Recorded before the run in scenarios.psd1. Outcome: {0}' -f $classes)
         foreach ($c in $connects) { $rows += New-Claim -Claim ('{0}: {1}' -f $name, $c.Name) -Status 'Observed' -Evidence (Get-StepEvidence -ScenarioName $name -Step $c) }
         $identity = @($final.Assemblies | Where-Object { $_.Name -match '^Microsoft\.Identity\.Client(\.Broker|\.NativeInterop)?$' } | ForEach-Object { '{0} {1} [{2}/{3}]' -f $_.Name, $_.Version, (Get-RowOwner -Row $_), $_.Context })
         $rows += New-Claim -Claim ('{0}: MSAL, Broker and NativeInterop copies in the final snapshot' -f $name) -Status 'Observed' -Evidence ('{0}.json final Snapshot.Assemblies: {1}' -f $name, ($identity -join '; '))
@@ -1178,6 +1185,9 @@ function New-LoadOrderReport {
     if ($anyResult) {
         $lines += ('Generated {0}. Host: PowerShell {1} ({2}), {3}, {4}, process {5}.' -f [DateTime]::Now.ToString('yyyy-MM-dd HH:mm'), $anyResult.Host.PSVersion, $anyResult.Host.PSEdition, $anyResult.Host.FrameworkDescription, $anyResult.Host.OSVersion, $anyResult.Host.ProcessArchitecture)
         $lines += ('Requested modules: Microsoft.Graph.Authentication {0}, ExchangeOnlineManagement {1}. Every scenario ran in its own fresh pwsh -NoProfile process.' -f $anyResult.Requested.GraphVersion, $anyResult.Requested.ExoVersion)
+        # A results folder can be filled over several days, and the Host line above describes only its first scenario.
+        $hostGroups = @($ordered | Where-Object { $results[$_] } | Group-Object -Property { 'PowerShell {0} on {1}' -f $results[$_].Host.PSVersion, $results[$_].Host.FrameworkDescription })
+        if ($hostGroups.Count -gt 1) { $lines += ('The scenarios did not all run on the same host version: {0}.' -f (@($hostGroups | ForEach-Object { '{0} ({1})' -f $_.Name, ($_.Group -join ', ') }) -join '; ')) }
     }
     else {
         $lines += ('Generated {0}. No scenario produced results.' -f [DateTime]::Now.ToString('yyyy-MM-dd HH:mm'))

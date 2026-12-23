@@ -99,36 +99,38 @@
             Expectation = 'WithLogging failure should be gone; shows whether the already-started state is per mapped module or process-global.'
             UsesPrBuild = $true
         }
-        # Third module: Microsoft.Online.SharePoint.PowerShell with its interop patched for PowerShell 7 (MSAL 4.82.0 .NET
-        # Framework build, Broker 4.82.0, NativeInterop 0.19.4 and msalruntime in the module root, all in Default).
+        # Third module: Microsoft.Online.SharePoint.PowerShell, all in Default. The October 21, 2026 runs (report-spo.md) used
+        # 16.0.27709.12000 with its interop patched for PowerShell 7. The predictions below were rewritten on December 23, 2026
+        # for the unpatched 16.0.27911.12001 (MSAL 4.82.0, NativeInterop 0.19.4 as a .NET Framework 4.6.1 build) with EXO 3.11.1
+        # and Graph 2.42.0, after spo-only had failed and before the four combinations ran. Each JSON keeps the text it ran with.
         'spo-only'                          = @{
             Steps       = @('baseline', 'import-spo', 'connect-spo')
-            Instruction = 'One SharePoint Online prompt (WAM through the patched interop). Sign in.'
+            Instruction = 'One SharePoint Online prompt. Sign in if it appears; on an unpatched module the connect can fail before any prompt.'
             Expectation = 'Baseline: where SPO''s MSAL 4.82.0, Broker, NativeInterop 0.19.4 and msalruntime land, and whether the connect works on PowerShell 7 at all.'
             UsesSpo     = $true
         }
         'spo-then-exo'                      = @{
             Steps       = @('baseline', 'import-spo', 'connect-spo', 'import-exo', 'connect-exo')
-            Instruction = 'SharePoint prompt first: sign in. Then EXO: a failure before any prompt is the point; if a prompt appears, sign in or cancel.'
-            Expectation = 'Prediction: a managed clash, EXO asking for MSAL 4.83.1 with 4.82.0 (.NET Framework build) already in Default; no native second start, because both modules would share the one NativeInterop 0.19.4 copy already in Default.'
+            Instruction = 'SharePoint first: sign in if it prompts (it can fail before any prompt). Then EXO: a failure before any prompt is the point; if a prompt appears, sign in.'
+            Expectation = 'Prediction: SPO fails as it does alone, but leaves MSAL 4.82.0 in Default, so EXO''s request for 4.90.0 fails with a FileLoadException before the broker.'
             UsesSpo     = $true
         }
         'exo-then-spo'                      = @{
             Steps       = @('baseline', 'import-exo', 'connect-exo', 'import-spo', 'connect-spo')
             Instruction = 'EXO prompt first: sign in. Then SharePoint: sign in if it prompts.'
-            Expectation = 'Prediction: SPO''s 4.82.0 reference binds upward to EXO''s 4.83.1 already in Default and the connect works on one shared NativeInterop and msalruntime.'
+            Expectation = 'Prediction: SPO''s references bind upward to EXO''s MSAL 4.90.0 and NativeInterop 0.20.6 already in Default, so SPO signs in although it fails alone, on one shared msalruntime.'
             UsesSpo     = $true
         }
         'graph-then-spo'                    = @{
             Steps       = @('baseline', 'import-graph', 'connect-graph', 'import-spo', 'connect-spo')
             Instruction = 'Graph signs in (silently if WAM holds the account). Then SharePoint: sign in if it prompts.'
-            Expectation = 'Prediction: SPO''s bare-name P/Invokes land on Graph''s msalruntime; with Graph 2.41.x (runtime shipped with NativeInterop 0.20.6) the second start is accepted, as it was for EXO.'
+            Expectation = 'Prediction: SPO fails as it does alone, because Graph''s NativeInterop is isolated in its own load context and cannot stand in for SPO''s.'
             UsesSpo     = $true
         }
         'spo-then-graph'                    = @{
             Steps       = @('baseline', 'import-spo', 'connect-spo', 'import-graph', 'connect-graph')
-            Instruction = 'SharePoint prompt first: sign in. Then Graph signs in (silently if WAM holds the account).'
-            Expectation = 'Prediction: Graph 2.41.x pins its own msalruntime through LoadUnmanagedDll and connects; two started runtimes in the process.'
+            Instruction = 'SharePoint first: sign in if it prompts (it can fail before any prompt). Then Graph signs in (silently if WAM holds the account).'
+            Expectation = 'Prediction: SPO fails as it does alone; Graph loads its own identity stack in its own context and connects, with one msalruntime mapped (Graph''s).'
             UsesSpo     = $true
         }
     }
