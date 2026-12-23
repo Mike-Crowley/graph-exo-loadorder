@@ -634,7 +634,7 @@ Findings follow the decision rules fixed before the run. Every claim carries a s
 | Importing Graph without connecting leaves EXO working (graph-import-then-exo reaches a sign-in) | Not run | graph-import-then-exo.json: step not recorded |
 | A Graph WAM sign-in first makes Connect-ExchangeOnline throw the RuntimeBroker NullReferenceException | Not run |  |
 
-Unexplained. connect-exo classes were not-run (import) and not-run (connect); this does not match either predicted pattern. See the raw step tables and exception details above.
+Mechanism not decided: graph-connect-then-exo was not run (graph-import-then-exo: not-run).
 
 ### Finding 2: can Graph's AssemblyResolve handler run before LoadFromResolveHandler?
 
@@ -705,5 +705,5 @@ Unexplained. connect-exo classes were not-run (import) and not-run (connect); th
 
 ### Implication for PR #3789
 
-No implication can be stated because Finding 1 is unexplained.
+No implication can be stated because Finding 1 reached no verdict.
 

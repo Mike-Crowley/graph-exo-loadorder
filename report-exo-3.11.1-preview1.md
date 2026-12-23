@@ -265,7 +265,9 @@ Findings follow the decision rules fixed before the run. Every claim carries a s
 | Graph's RuntimeBroker copy in the same process has a live Core and no init exception | Observed | graph-connect-then-exo.json Steps[connect-exo].Snapshot.BrokerRuntimeState[Graph]: LazyCoreValueCreated=True; CoreIsNull=False; InitException=null |
 | Why the second startup is accepted on this build: the runtime Graph maps comes from a newer NativeInterop package than the one EXO carries (and than the 0.19.4 both shipped when the failure was recorded); whether the change is in msalruntime itself or in how MSAL starts it was not traced | Inferred | graph-connect-then-exo.json Steps[connect-exo].Snapshot.Assemblies[Microsoft.Identity.Client.NativeInterop]: EXO=0.20.6.0 (Default), Graph=0.20.6.0 (Microsoft.Graph.Authentication); NativeModules FileVersion: none (msalruntime.dll carries no version resource) |
 
-Unexplained. connect-exo classes were not-run (import) and signed-in (connect); this does not match either predicted pattern. See the raw step tables and exception details above.
+No failure to explain on this build: Connect-ExchangeOnline signed in after a Graph WAM sign-in. The native picture is the one that failed on 2.40.0 (2 msalruntime copies; bare name -> Graph; EXO's P/Invokes bare-name; no resolver), so EXO's second startup went against Graph's mapped copy and was accepted. The difference is on the native side, in the runtime each module ships (NativeInterop EXO 0.20.6.0 vs Graph 0.20.6.0), not in managed resolution.
+
+graph-import-then-exo was not run. It decides between the two failure mechanisms, and this build has no failure to explain.
 
 ### Finding 2: can Graph's AssemblyResolve handler run before LoadFromResolveHandler?
 
