@@ -179,11 +179,11 @@ Child script version 2.3.
 | import-spo | ok |  |  |
 | connect-spo | ok |  |  |
 | import-exo | ok |  |  |
-| connect-exo | exception | System.IO.FileLoadException | Could not load file or assembly '~\OneDrive - Baseline Technologies\Documents\PowerShell\Modules\ExchangeOnlineManagement\3.10.1\netCore\Microsoft.Identity.Client.dll'. The located assembly's manifest definition does not match the assembly reference. (0x80131040) |
+| connect-exo | exception | System.IO.FileLoadException | Could not load file or assembly '~\OneDrive\Documents\PowerShell\Modules\ExchangeOnlineManagement\3.10.1\netCore\Microsoft.Identity.Client.dll'. The located assembly's manifest definition does not match the assembly reference. (0x80131040) |
 
 Exception detail for connect-exo:
 
-- FullyQualifiedErrorId: Could not load file or assembly '~\OneDrive - Baseline Technologies\Documents\PowerShell\Modules\ExchangeOnlineManagement\3.10.1\netCore\Microsoft.Identity.Client.dll'. The located assembly's manifest definition does not match the assembly reference. (0x80131040)
+- FullyQualifiedErrorId: Could not load file or assembly '~\OneDrive\Documents\PowerShell\Modules\ExchangeOnlineManagement\3.10.1\netCore\Microsoft.Identity.Client.dll'. The located assembly's manifest definition does not match the assembly reference. (0x80131040)
 - top of stack:
 
 ```text
@@ -196,8 +196,8 @@ Host stream (transcript excerpt):
 
 ```text
 PS>TerminatingError(Get-ConnectionContext): "Could not load file or assembly 'Microsoft.Identity.Client, Version=4.83.1.0, Culture=neutral, PublicKeyToken=0a613f4dd989e8ae'. The located assembly's manifest definition does not match the assembly reference. (0x80131040)"
-PS>TerminatingError(): "Could not load file or assembly '~\OneDrive - Baseline Technologies\Documents\PowerShell\Modules\ExchangeOnlineManagement\3.10.1\netCore\Microsoft.Identity.Client.dll'. The located assembly's manifest definition does not match the assembly reference. (0x80131040)"
->> TerminatingError(): "Could not load file or assembly '~\OneDrive - Baseline Technologies\Documents\PowerShell\Modules\ExchangeOnlineManagement\3.10.1\netCore\Microsoft.Identity.Client.dll'. The located assembly's manifest definition does not match the assembly reference. (0x80131040)"
+PS>TerminatingError(): "Could not load file or assembly '~\OneDrive\Documents\PowerShell\Modules\ExchangeOnlineManagement\3.10.1\netCore\Microsoft.Identity.Client.dll'. The located assembly's manifest definition does not match the assembly reference. (0x80131040)"
+>> TerminatingError(): "Could not load file or assembly '~\OneDrive\Documents\PowerShell\Modules\ExchangeOnlineManagement\3.10.1\netCore\Microsoft.Identity.Client.dll'. The located assembly's manifest definition does not match the assembly reference. (0x80131040)"
 ```
 
 ### Final snapshot (after connect-exo)
