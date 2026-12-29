@@ -608,7 +608,7 @@ function New-ScenarioSection {
     # Host-stream text lives only in the transcript; the failing lines are quoted so the report stands alone.
     if (($Result.Steps | Where-Object { $_.Outcome -ne 'ok' }) -and $Result.TranscriptPath -and (Test-Path -LiteralPath $Result.TranscriptPath)) {
         # Keep host-emitted lines only; the child's own banner and summary lines repeat the same words.
-        $excerpt = @(Get-Content -LiteralPath $Result.TranscriptPath | Where-Object { $_ -match 'TerminatingError|Acquiring Token|Method not found|NullReferenceException|wam_runtime|authentication failed' -and $_ -notmatch '^(What to do|Expectation|\s*->|\S+\s+(exception|nonterminating-error|ok)\s)' } | Select-Object -Unique -First 8)
+        $excerpt = @(Get-Content -LiteralPath $Result.TranscriptPath | Where-Object { $_ -match 'TerminatingError|type initializer|Acquiring Token|Method not found|NullReferenceException|wam_runtime|authentication failed' -and $_ -notmatch '^(What to do|Expectation|\s*->|\S+\s+(exception|nonterminating-error|ok)\s)' } | Select-Object -Unique -First 8)
         if ($excerpt.Count -gt 0) {
             $lines += 'Host stream (transcript excerpt):'
             $lines += ''
@@ -1002,8 +1002,8 @@ function New-Interpretation {
         $silent = $signedIn -and ($cancelStep.DurationMs -lt 2000)
         $nativeStarted = @($cancelStep.Snapshot.NativeModules).Count -ge 1 -and $graphBrokerAfterCancel.Count -gt 0 -and $graphBrokerAfterCancel[0].LazyCoreValueCreated -and -not $graphBrokerAfterCancel[0].CoreIsNull
         if ($silent) {
-            $rows += New-Claim -Claim ('The Graph picker did not appear: WAM completed the sign-in silently in {0} ms, so the cancel condition could not be exercised on this machine' -f $cancelStep.DurationMs) -Status 'Observed' -Evidence ('{0}; DurationMs={1} (an earlier picker interaction in graph-connect-then-exo-disablewam took {2} ms)' -f (Get-StepEvidence -ScenarioName 'graph-cancel-then-exo' -Step $cancelStep), $cancelStep.DurationMs, $(if ($disableWam) { (Get-StepRecord -Result $disableWam -Name 'connect-graph').DurationMs } else { 'n/a' }))
-            $rows += New-Claim -Claim 'A silent Graph WAM acquisition (no UI at all) is enough to map Graph''s msalruntime and create its RuntimeBroker Core' -Status $(if ($nativeStarted) { 'Observed' } else { 'Observed: differs' }) -Evidence ('graph-cancel-then-exo.json Steps[connect-graph-cancel].Snapshot.NativeModules: {0}; BrokerRuntimeState[Graph]: {1}' -f (Get-NativeSummary -Snapshot $cancelStep.Snapshot), $(if ($graphBrokerAfterCancel.Count -gt 0) { 'created=' + $graphBrokerAfterCancel[0].LazyCoreValueCreated + ', null=' + $graphBrokerAfterCancel[0].CoreIsNull } else { 'no Broker copy loaded' }))
+            $rows += New-Claim -Claim 'WAM completed the Graph sign-in silently, without showing a picker, so there was nothing to cancel' -Status 'Inferred' -Evidence ('{0}; DurationMs={1}. Basis: the step finished faster than a person can use a picker; the harness does not record whether one appeared.' -f (Get-StepEvidence -ScenarioName 'graph-cancel-then-exo' -Step $cancelStep), $cancelStep.DurationMs)
+            $rows += New-Claim -Claim 'That Graph sign-in, silent by the inference above, is enough to map Graph''s msalruntime and create its RuntimeBroker Core' -Status $(if ($nativeStarted) { 'Observed' } else { 'Observed: differs' }) -Evidence ('graph-cancel-then-exo.json Steps[connect-graph-cancel].Snapshot.NativeModules: {0}; BrokerRuntimeState[Graph]: {1}' -f (Get-NativeSummary -Snapshot $cancelStep.Snapshot), $(if ($graphBrokerAfterCancel.Count -gt 0) { 'created=' + $graphBrokerAfterCancel[0].LazyCoreValueCreated + ', null=' + $graphBrokerAfterCancel[0].CoreIsNull } else { 'no Broker copy loaded' }))
             $rows += New-Claim -Claim 'Whether a cancelled picker alone (no token issued) also breaks EXO' -Status 'Not run' -Evidence 'Not exercisable while WAM holds a cached account for the Graph PowerShell app; removing it is a Windows account setting the harness never changes.'
         }
         else {
@@ -1128,7 +1128,11 @@ function New-Interpretation {
         $expectation = Get-Prop -Object $r -Name 'Expectation'
         if (-not $expectation) { $expectation = $definition.Expectation }
         $rows += New-Claim -Claim ('{0}: {1}' -f $name, $expectation) -Status 'Prediction' -Evidence ('Recorded before the run in scenarios.psd1. Outcome: {0}' -f $classes)
-        foreach ($c in $connects) { $rows += New-Claim -Claim ('{0}: {1}' -f $name, $c.Name) -Status 'Observed' -Evidence (Get-StepEvidence -ScenarioName $name -Step $c) }
+        foreach ($c in $connects) {
+            # The type alone does not separate an MSAL version conflict from a failed native start, so quote the message too.
+            $message = if ($c.Exception) { '; Exception.Message="{0}"' -f (Get-FirstLine -Text $c.Exception.Message) } else { '' }
+            $rows += New-Claim -Claim ('{0}: {1}' -f $name, $c.Name) -Status 'Observed' -Evidence ('{0}{1}' -f (Get-StepEvidence -ScenarioName $name -Step $c), $message)
+        }
         $identity = @($final.Assemblies | Where-Object { $_.Name -match '^Microsoft\.Identity\.Client(\.Broker|\.NativeInterop)?$' } | ForEach-Object { '{0} {1} [{2}/{3}]' -f $_.Name, $_.Version, (Get-RowOwner -Row $_), $_.Context })
         $rows += New-Claim -Claim ('{0}: MSAL, Broker and NativeInterop copies in the final snapshot' -f $name) -Status 'Observed' -Evidence ('{0}.json final Snapshot.Assemblies: {1}' -f $name, ($identity -join '; '))
         $brokerStates = @(Get-Prop -Object $final -Name 'BrokerRuntimeState' | Where-Object { $_ })

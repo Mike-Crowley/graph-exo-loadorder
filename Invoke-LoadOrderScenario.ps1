@@ -70,7 +70,7 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 
 $script:TrackedAssemblyPattern = '^(Microsoft\.Identity|Microsoft\.IdentityModel|Azure\.(Identity|Core)|Microsoft\.Graph|Microsoft\.Exchange|Microsoft\.Kiota|Microsoft\.Azure\.PowerShell\.Authentication|Microsoft\.Online\.SharePoint|Microsoft\.SharePoint|Microsoft\.PowerShell\.ThreadJob)'
-$script:ScriptVersion = '2.3'
+$script:ScriptVersion = '2.4'
 # Values that must never reach the JSON or the transcript; Protect-Text replaces them on every write.
 $script:Secrets = @()
 
@@ -521,10 +521,14 @@ function ConvertTo-ExceptionRecord {
 }
 
 function Protect-Text {
-    # Tenant ID and UPN are not secrets, but they do not belong in files that may end up on GitHub.
+    # Tenant ID, UPN and SharePoint admin URL are not secrets, but they do not belong in files that may end up on GitHub.
     param([string] $Text)
     if ([string]::IsNullOrEmpty($Text)) { return $Text }
     $pairs = @(@($script:TenantId, '<tenant-id>'), @($script:UserPrincipalName, '<upn>'))
+    if (-not [string]::IsNullOrWhiteSpace($script:SpoAdminUrl)) {
+        # The host name alone identifies the tenant, and errors can quote it without the scheme.
+        $pairs += , @(($script:SpoAdminUrl -replace '^https?://' -replace '/.*$'), '<spo-admin-host>')
+    }
     foreach ($secret in $script:Secrets) { $pairs += , @($secret, '<token>') }
     # Longest value first: when the tenant is given as a domain name it is a substring of the UPN, and replacing it
     # first would leave the UPN's local part behind as "user@<tenant-id>".
