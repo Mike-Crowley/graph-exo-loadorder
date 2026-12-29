@@ -1230,6 +1230,8 @@ function New-LoadOrderReport {
     $content = $lines -join [Environment]::NewLine
     if ($env:USERPROFILE) { $content = $content.Replace($env:USERPROFILE, '~') }
     $content = [regex]::Replace($content, '(?i)[A-Z]:\\Users\\[^\\\s"''|]+', '~')
+    # OneDrive for Business names its folder after the organization, which identifies the operator's employer.
+    $content = [regex]::Replace($content, '(?i)\\OneDrive - [^\\\r\n"''|]+', '\OneDrive')
 
     $params = @{
         LiteralPath = $Path

@@ -158,7 +158,8 @@ longer installed), and Finding 1 no longer prints "Unexplained" when `graph-impo
 
 Result of the December 23 and 28, 2026 runs (same report and modules, plus Microsoft.Online.SharePoint.PowerShell 16.0.27911.12001 from the
 Gallery, unpatched; PowerShell 7.7.1 on .NET 11.0.1): every remaining Graph and Exchange scenario connected, including `exo-only`,
-`graph-import-then-exo`, and the `-DisableWAM` and `-AccessToken` variants. The SharePoint module cannot sign in on PowerShell 7 by itself:
+`graph-import-then-exo`, and the `-DisableWAM` and `-AccessToken` variants. That SharePoint version cannot sign in by itself on
+PowerShell 7.7.1 (16.0.27814.12015 did on 7.7.0, on November 17, 2026):
 `NativeInterop` fails its type initializer and `Connect-SPOService` throws "No valid OAuth 2.0 authentication session exists". The load
 order then decides the outcome:
 
