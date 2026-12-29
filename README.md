@@ -156,6 +156,26 @@ runtimes do and the 0.19.4 runtime in Graph 2.40.0 did not. The report generator
 NativeInterop each run loaded for the preload row of Finding 1 (and falls back to the 0.19.4 reading when that copy is no
 longer installed), and Finding 1 no longer prints "Unexplained" when `graph-import-then-exo` was not run.
 
+Result of the December 23 and 28, 2026 runs (same report and modules, plus Microsoft.Online.SharePoint.PowerShell 16.0.27911.12001 from the
+Gallery, unpatched; PowerShell 7.7.1 on .NET 11.0.1): every remaining Graph and Exchange scenario connected, including `exo-only`,
+`graph-import-then-exo`, and the `-DisableWAM` and `-AccessToken` variants. The SharePoint module cannot sign in on PowerShell 7 by itself:
+`NativeInterop` fails its type initializer and `Connect-SPOService` throws "No valid OAuth 2.0 authentication session exists". The load
+order then decides the outcome:
+
+| Order | SharePoint | Other module |
+|---|---|---|
+| SharePoint alone | fails | |
+| SharePoint, then Exchange | fails | Exchange fails with a `FileLoadException`: it needs MSAL 4.90.0 and SharePoint's 4.82.0 is already in Default |
+| Exchange, then SharePoint | connects, on Exchange's MSAL, Broker, NativeInterop and `msalruntime` | connects |
+| Graph, then SharePoint | fails | connects |
+| SharePoint, then Graph | fails | connects |
+
+The likely cause is that the module ships the .NET Framework 4.6.1 build of NativeInterop 0.19.4 (inferred; the inner exception was not
+captured). Connecting Exchange first avoids it. All four combination predictions were written before those runs and matched.
+
+Not run on 2.42.0: a cancelled Graph prompt (`graph-cancel-then-exo` was run on both days, and both times Graph ended signed in), `az-connect-then-exo`
+(needs `EnableLoginByWam` = true, and the harness never changes Az settings) and the `pr-*` scenarios (redundant from 2.41.0).
+
 Keep the 2.40.0 evidence intact by giving the re-run its own `-ResultsPath` and `-ReportPath`. To report back on
 #3394, quote from `report-2.41.2.md`: the Summary table, Finding 6, the EXO-then-Graph rows of Finding 3, and the
 Implication paragraph. Evidence paths in that report point at `results-2.41.2\<scenario>.json`.
