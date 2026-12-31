@@ -11,3 +11,5 @@ bin/
 obj/
 # handoff notes about a public thread; local only
 HANDOFF.md
+# working draft of MSAL.NET issue 6228, with private notes; local only
+msal-issue-draft.md
